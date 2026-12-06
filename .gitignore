@@ -1,0 +1,17 @@
+# Carpetas de salidas, backups y evidencias locales
+BACKUP-LOCAL/
+AUDITORIAS/
+ANALISIS/
+CAMBIOS/
+VERIFICACIONES/
+INFORMES/
+LOGS/
+
+# Binarios externos y baselines de Microsoft SCT
+SCT/**/*.exe
+SCT/**/*.dll
+SCT/**/*.chm
+SCT/**/*.pdf
+SCT/BASELINES/*/*
+SCT/Baselines/*/*
+!SCT/**/.gitkeep
