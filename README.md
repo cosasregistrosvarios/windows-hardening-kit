@@ -1,225 +1,223 @@
 # Windows Hardening Kit
 
-Unified Windows hardening framework integrating Microsoft Security Compliance Toolkit (SCT) tools for consistent, auditable security configuration across Windows 10, Windows 11, and Windows Server.
+Marco unificado y portátil de endurecimiento (hardening) y auditoría para **Windows**, que integra las herramientas oficiales de **Microsoft Security Compliance Toolkit (SCT)** para aplicar configuraciones de seguridad consistentes y auditables en Windows 10, Windows 11 y Windows Server.
 
-**100% Portable** - Runs from any path (USB, network share, local folder) without installation.
+**100 % Portátil** — Se ejecuta desde cualquier ubicación (memoria USB, recurso compartido de red o carpeta local) sin necesidad de instalación ni conexión a internet.
 
-## Architecture
+## Arquitectura del proyecto
 
-```
+```text
 Windows-Hardening-Kit/
-├── Iniciar.bat                    # Launcher (requests Admin, runs menu)
-├── SCT\                           # Microsoft SCT tools (place here for portability)
+├── Iniciar.bat                    # Lanzador principal (solicita permisos de Administrador y abre el menú)
+├── SCT\                           # Herramientas Microsoft SCT (colocar aquí para modo portátil)
 │   ├── PolicyAnalyzer\
 │   ├── LGPO\
 │   ├── SetObjectSecurity\
 │   ├── GPO2PolicyRules\
-│   └── BASELINES\                 # Security baselines per OS version
+│   └── BASELINES\                 # Líneas base de seguridad por versión de SO + Edge/M365
 │       ├── Windows10\
 │       ├── Windows11\
 │       ├── Server2012\
 │       └── Server2016\
-├── SCRIPTS\                       # Execution modules
-│   ├── 00-Inicio.ps1             # Main menu entry point
-│   ├── 01-Backup-Local.ps1       # Backup GPO, registry, ACLs
-│   ├── 02-Inventario.ps1         # System inventory collection
-│   ├── 03-Auditoria.ps1          # Security audit (secedit, auditpol, etc.)
-│   ├── 04-Analisis.ps1           # Gap analysis vs. baselines
-│   ├── 05-Hardening.ps1          # Apply selected hardening
-│   ├── 06-Verificacion.ps1       # Post-hardening verification
-│   └── 07-Informe.ps1            # Report generation + history
-├── BACKUP-LOCAL\                  # Timestamped backups (auto-created)
-├── AUDITORIAS\                    # Audit outputs (auto-created)
-├── ANALISIS\                      # Gap analysis reports (auto-created)
-├── CAMBIOS\                       # Applied changes logs (auto-created)
-├── VERIFICACIONES\                # Verification results (auto-created)
-├── INFORMES\                      # Generated reports + history.json (auto-created)
-├── LOGS\                          # Operational logs (auto-created)
-├── common.psm1                    # Shared functions module
-├── config.psd1                    # Configuration (auto-resolves paths)
-└── Setup-SCT.ps1                  # Helper to organize downloaded SCT
+├── SCRIPTS\                       # Módulos de ejecución
+│   ├── 00-Inicio.ps1             # Menú interactivo principal
+│   ├── 01-Backup-Local.ps1       # Copia de seguridad (GPO local, registro, secedit, ACLs)
+│   ├── 02-Inventario.ps1         # Recopilación de inventario del sistema
+│   ├── 03-Auditoria.ps1          # Auditoría de seguridad (secedit, auditpol, firewall, Defender, UAC, SMB)
+│   ├── 04-Analisis.ps1           # Análisis de brechas frente a las líneas base oficiales
+│   ├── 05-Hardening.ps1          # Aplicación interactiva del endurecimiento seleccionado
+│   ├── 06-Verificacion.ps1       # Verificación posterior a la aplicación de cambios
+│   ├── 07-Informe.ps1            # Generación de informes ejecutivos e historial
+│   └── 08-Restaurar.ps1          # Restauración y reversión desde copias de seguridad locales
+├── BACKUP-LOCAL\                  # Copias de seguridad con marca de tiempo (creación automática)
+├── AUDITORIAS\                    # Resultados de auditorías (creación automática)
+├── ANALISIS\                      # Informes de análisis de brechas (creación automática)
+├── CAMBIOS\                       # Registros de cambios aplicados (creación automática)
+├── VERIFICACIONES\                # Resultados de verificación (creación automática)
+├── INFORMES\                      # Informes generados + history.json (creación automática)
+├── LOGS\                          # Registros operativos en formato JSON Lines (creación automática)
+├── common.psm1                    # Módulo compartido de funciones y wrappers SCT
+├── config.psd1                    # Archivo de configuración (resolución automática de rutas)
+└── Setup-SCT.ps1                  # Asistente para organizar el paquete SCT descargado
 ```
 
-## Prerequisites
+## Requisitos previos
 
-- **Windows 10/11 or Windows Server 2016+** (PowerShell 5.1 built-in)
-- **Administrator privileges** (required for hardening operations)
-- **Microsoft Security Compliance Toolkit (SCT)** downloaded separately
+- **Windows 10/11 o Windows Server 2016+** (con PowerShell 5.1 integrado).
+- **Privilegios de Administrador** (necesarios para auditar, aplicar y restaurar directivas).
+- **Microsoft Security Compliance Toolkit (SCT)** descargado por separado.
 
-## Quick Start
+## Inicio rápido
 
-### 1. Download SCT
-Download from Microsoft: https://www.microsoft.com/en-us/download/details.aspx?id=55319
+### 1. Descargar SCT
+Descarga el paquete oficial desde Microsoft: https://www.microsoft.com/en-us/download/details.aspx?id=55319
 
-Extract and place tools in the kit's `SCT\` folder:
-```
+Extrae los archivos y coloca los ejecutables dentro de la carpeta `SCT\` del kit:
+```text
 Windows-Hardening-Kit\SCT\
 ├── PolicyAnalyzer\PolicyAnalyzer.exe
 ├── LGPO\LGPO.exe
 ├── SetObjectSecurity\SetObjectSecurity.exe
 ├── GPO2PolicyRules\GPO2PolicyRules.exe
-└── Baselines\ (optional)
+└── BASELINES\
 ```
-Or use `Setup-SCT.ps1` to help organize a downloaded SCT package.
+También puedes utilizar `Setup-SCT.ps1` para organizar automáticamente un paquete SCT descargado.
 
-### 2. Place Baselines
-Put Microsoft baseline `.pol`/`.inf` files in:
-```
+### 2. Colocar las líneas base (SO + Edge + Microsoft 365)
+Copia las carpetas de directivas GPO de Microsoft (carpetas `{GUID}` y `manifest.xml`) en su carpeta correspondiente dentro de `SCT\BASELINES\`:
+```text
 SCT\BASELINES\Windows10\
 SCT\BASELINES\Windows11\
 SCT\BASELINES\Server2016\
-SCT\BASELINES\Server2012\ (custom audit-only profile)
+SCT\BASELINES\Server2012\ (perfil personalizado de solo auditoría)
 ```
+*(Opcional)* Para evaluar y endurecer también **Microsoft Edge** y **Microsoft 365 Apps**, copia únicamente sus carpetas `{GUID}` (sin sobrescribir el `manifest.xml` del sistema operativo) dentro de `SCT\BASELINES\Windows10\` y `SCT\BASELINES\Windows11\`.
 
-### 3. Run
-**Option A: Double-click `Iniciar.bat`** (recommended - auto-elevates to Admin)
+### 3. Ejecución
+**Opción A: Doble clic en `Iniciar.bat`** (recomendado — eleva permisos a Administrador automáticamente).
 
-**Option B: PowerShell as Administrator**
+**Opción B: PowerShell como Administrador**
 ```powershell
-cd <kit-folder>\SCRIPTS
+cd <carpeta-del-kit>\SCRIPTS
 .\00-Inicio.ps1
 ```
 
-On first run, if SCT is not in `.\SCT\`, you'll be prompted for the SCT path.
+En la primera ejecución, si las herramientas SCT no están dentro de `.\SCT\`, el asistente solicitará la ruta donde se encuentren.
 
-## Workflow
+## Flujo de trabajo
 
+```text
+1. Identificar equipo           → Detecta versión de Windows, dominio y permisos de Administrador
+2. Backup local de configuración → Copia completa de GPO local + secedit + registro + ACLs
+3. Auditoría de seguridad        → Analiza secedit, auditpol, firewall, Defender, UAC, SMB y PowerShell
+4. Analizar riesgos con SCT      → Compara con Policy Analyzer frente a baselines (cierre automático de GUI)
+5. Comparar Security Baselines   → Muestra las líneas base disponibles en el kit
+6. Aplicar Hardening             → Selección interactiva y aplicación mediante LGPO y registro
+7. Verificar configuración       → Comprobación antes/después de directivas y servicios críticos
+8. Generar informes              → Reporte ejecutivo en HTML + JSON + CSV + historial
+9. Consultar historial           → Muestra el registro histórico de ejecuciones
+10. Restaurar backup local       → Revierte la GPO local y políticas de seguridad desde un backup previo
+0. Salir                         → Cierra la sesión limpiamente
 ```
-1. Identificar equipo        → Detect OS, domain status, admin rights
-2. Backup local              → LGPO backup + registry + ACLs
-3. Auditoria                 → secedit, auditpol, firewall, Defender, etc.
-4. Analizar riesgos          → Policy Analyzer vs. Microsoft baselines
-5. Comparar baselines        → Review available baselines
-6. Aplicar Hardening         → Interactive selection, LGPO + registry
-7. Verificar                 → Before/after diff + service/Defender checks
-8. Generar informes          → HTML + CSV + history
-9. Consultar historial       → View past runs
-```
 
-## Portability Details
+## Detalles de portabilidad
 
-All paths resolved at runtime relative to kit location:
-- `config.psd1` → `OutputRoot = ''` (defaults to kit root)
-- `common.psm1` → `Get-KitRoot()` / `Get-OutputPath 'SUBFOLDER'`
-- SCT tools searched in order:
+Todas las rutas se resuelven dinámicamente en tiempo de ejecución de forma relativa a la ubicación del kit:
+- `config.psd1` → `OutputRoot = ''` (apunta por defecto a la raíz del kit).
+- `common.psm1` → `Get-KitRoot()` / `Get-OutputPath 'SUBCARPETA'`.
+- Búsqueda automática de herramientas SCT por orden de prioridad:
   1. `config.psd1` → `SCTPath`
-  2. `$env:SCT_PATH`
-  3. `.\SCT\` (kit-local, for USB portability)
-  4. Common system locations (`C:\SCT`, `Program Files\Microsoft SCT`)
+  2. Variable de entorno `$env:SCT_PATH`
+  3. `.\SCT\` (carpeta local del kit, ideal para memorias USB)
+  4. Rutas habituales del sistema (`C:\SCT`, `Archivos de programa\Microsoft SCT`)
 
-## Key Features
+## Características principales
 
-### Modular Design
-- Each script is independent and can be run standalone
-- Shared `common.psm1` module for logging, SCT wrappers, OS detection
-- Easy to update individual components
+### Diseño modular
+- Cada script es independiente y puede ejecutarse por separado.
+- Módulo común `common.psm1` para registro de eventos, envoltorios SCT y detección de sistema operativo.
+- Fácil de mantener, ampliar y actualizar por componentes.
 
-### SCT Integration
-- **Policy Analyzer**: Compares current GPO vs. Microsoft baselines
-- **LGPO.exe**: Applies local policies (critical for non-domain machines)
-- **SetObjectSecurity**: Manages ACLs on files, registry, services
-- **GPO2PolicyRules**: Converts downloaded GPOs for analysis
+### Integración con SCT
+- **Policy Analyzer:** Compara las políticas locales actuales frente a las líneas base oficiales de Microsoft y cierra sus ventanas gráficas automáticamente al finalizar.
+- **LGPO.exe:** Exporta, aplica y restaura directivas de grupo locales (fundamental en equipos fuera de dominio).
+- **SetObjectSecurity:** Gestiona permisos ACL sobre archivos, registro y servicios.
+- **GPO2PolicyRules:** Convierte directivas GPO descargadas para su análisis.
 
-### Safety First
-- **No auto-apply**: Every change requires interactive confirmation
-- **Dry-run mode**: `.\05-Hardening.ps1 -DryRun` to preview
-- **Full backup**: Automatic pre-change backup via LGPO
-- **Server 2012 protection**: Audit-only mode (no official baseline exists)
+### Seguridad ante todo
+- **Sin aplicación automática:** Cualquier cambio requiere confirmación explícita del usuario.
+- **Modo simulacro (Dry-Run):** Ejecuta `.\05-Hardening.ps1 -DryRun` para previsualizar cambios sin modificar el equipo.
+- **Copia de seguridad y reversión completa:** Respaldo previo mediante LGPO/secedit y restauración guiada desde la Opción 10 (`08-Restaurar.ps1`).
+- **Protección para Windows Server 2012:** Modo de solo auditoría (`AuditOnly`) al no existir una línea base vigente de Microsoft.
 
-### Domain Awareness
-- Detects domain-joined machines
-- Warns that domain GPOs may override local LGPO policies
-- Configurable via `config.psd1` → `DomainPrecedence`
+### Detección de dominio (Active Directory)
+- Detecta automáticamente si el equipo está unido a un dominio.
+- Advierte cuando las GPO de dominio pueden sobrescribir las directivas locales aplicadas por LGPO.
+- Configurable mediante `config.psd1` → `DomainPrecedence`.
 
-## Configuration
+## Configuración
 
-Edit `config.psd1` (all paths relative to kit root):
+Edita `config.psd1` (todas las rutas son relativas a la raíz del kit):
 ```powershell
 @{
-    SCTPath           = ''           # Empty = auto-detect (.\SCT\, $env:SCT_PATH, system)
-    BaselineProfile   = 'Auto'       # Auto-detect or force specific
+    SCTPath           = ''           # Vacío = autodetección (.\SCT\, $env:SCT_PATH, sistema)
+    BaselineProfile   = 'Auto'       # Autodetección o forzar perfil específico
     LogLevel          = 'Info'       # Debug, Info, Warn, Error
-    OutputRoot        = ''           # Empty = kit root (portable)
-    DomainPrecedence  = $true        # Warn on domain-joined
-    Server2012Mode    = 'AuditOnly'  # No auto-apply for 2012
-    HistoryRetention  = 90           # Days to keep history
-    AutoElevate       = $true        # Auto re-launch as Admin (menu only)
-    DryRunDefault     = $false       # Default dry-run for hardening
+    OutputRoot        = ''           # Vacío = raíz del kit (portable)
+    DomainPrecedence  = $true        # Advertir en equipos unidos a dominio
+    Server2012Mode    = 'AuditOnly'  # Sin aplicación automática en Server 2012
+    HistoryRetention  = 90           # Días de retención del historial
+    AutoElevate       = $true        # Re-lanzar como Administrador automáticamente
+    DryRunDefault     = $false       # Modo simulacro por defecto para hardening
 }
 ```
 
-## Baseline Management
+## Gestión de líneas base (Baselines)
 
-Place Microsoft baseline files in (relative to kit):
-- `SCT\BASELINES\Windows10\` (`.pol` or `.inf` files)
-- `SCT\BASELINES\Windows11\`
+Coloca los archivos de líneas base de Microsoft en sus carpetas correspondientes:
+- `SCT\BASELINES\Windows10\` (carpetas `{GUID}` de Windows 10 + Edge + Microsoft 365)
+- `SCT\BASELINES\Windows11\` (carpetas `{GUID}` de Windows 11 + Edge + Microsoft 365)
 - `SCT\BASELINES\Server2016\`
-- `SCT\BASELINES\Server2012\` (custom audit-only profile)
+- `SCT\BASELINES\Server2012\` (perfil personalizado de solo auditoría)
 
-Or configure `SCTPath` in `config.psd1` to point to external baselines folder.
+También puedes definir una ruta externa en `SCTPath` dentro de `config.psd1`.
 
-## Output Formats
+## Formatos de salida
 
-| Report | Location | Description |
-|--------|----------|-------------|
-| HTML Report | `INFORMES\<timestamp>\report.html` | Executive + technical detail |
-| JSON Master | `INFORMES\<timestamp>\report.json` | Complete data for automation |
-| Gaps CSV | `INFORMES\<timestamp>\gaps-summary.csv` | All identified gaps |
-| Changes CSV | `INFORMES\<timestamp>\changes-applied.csv` | Applied settings |
-| Verification CSV | `INFORMES\<timestamp>\verification-results.csv` | Pass/fail per check |
-| History | `INFORMES\history.json` | Rolling execution history |
+| Informe | Ubicación | Descripción |
+|---------|-----------|-------------|
+| Informe HTML | `INFORMES\<timestamp>\report.html` | Resumen ejecutivo y detalle técnico completo |
+| JSON Maestro | `INFORMES\<timestamp>\report.json` | Datos estructurados para automatización |
+| Brechas CSV | `INFORMES\<timestamp>\gaps-summary.csv` | Listado de todas las brechas detectadas |
+| Cambios CSV | `INFORMES\<timestamp>\changes-applied.csv` | Configuraciones aplicadas |
+| Verificación CSV | `INFORMES\<timestamp>\verification-results.csv` | Resultado correcto/fallido por cada control |
+| Historial | `INFORMES\history.json` | Historial acumulativo de ejecuciones |
 
-## Server 2012 / 2012 R2 Special Handling
 
-Microsoft does not provide current security baselines for Server 2012/2012R2. The kit:
-- Detects Server 2012 automatically
-- Enables **AuditOnly mode** (no auto-apply)
-- Warns against importing Server 2016+ baselines
-- Allows custom compatibility profiles in `SCT\BASELINES\Server2012\`
 
-## Logging
+Tratamiento especial para Server 2012 / 2012 R2
 
-All operations log to `LOGS\<module>-<date>.log` in JSON Lines format:
-```json
-{"timestamp":"2026-12-06T10:30:00.000Z","level":"Info","module":"05-Hardening","message":"Applied LockoutThreshold=5","context":{"setting":"LockoutThreshold","value":5}}
-```
+Microsoft ya no publica líneas base actualizadas para Server 2012/2012 R2. Por seguridad, el kit:
+• Detecta Server 2012 automáticamente.
+• Activa el modo solo auditoría (AuditOnly) evitando modificaciones automáticas.
+• Advierte contra la importación de líneas base de Server 2016 o superiores.
+• Permite perfiles personalizados compatibles en SCT\BASELINES\Server2012\.
 
-## Automation
+Registro de eventos (Logging)
 
-While the menu is interactive, each script can be called directly:
-```powershell
-.\01-Backup-Local.ps1
-.\03-Auditoria.ps1
-.\04-Analisis.ps1
-.\05-Hardening.ps1 -DryRun
-.\06-Verificacion.ps1
-.\07-Informe.ps1
-```
+Todas las operaciones se registran en LOGS\<modulo>-<fecha>.log en formato JSON Lines:
+json {"timestamp":"2026-12-06T10:30:00.000Z","level":"Info","module":"05-Hardening","message":"Applied LockoutThreshold=5","context":{"setting":"LockoutThreshold","value":5}} 
 
-## USB/Removable Drive Usage
+Automatización desde consola
 
-1. Copy entire `Windows-Hardening-Kit` folder to USB drive
-2. Place SCT tools in `SCT\` and baselines in `SCT\BASELINES\<OS>\`
-3. On target machine, plug USB and double-click `Iniciar.bat`
-4. All outputs (backups, reports, logs) stored on USB in kit folders
+Aunque el menú principal es interactivo, cada módulo puede invocarse directamente desde PowerShell:
+powershell .\01-Backup-Local.ps1 .\03-Auditoria.ps1 .\04-Analisis.ps1 .\05-Hardening.ps1 -DryRun .\06-Verificacion.ps1 .\07-Informe.ps1 .\08-Restaurar.ps1 
 
-## Troubleshooting
+Uso desde memoria USB o unidad extraíble
 
-| Issue | Resolution |
-|-------|------------|
-| "SCT path not configured" | Place SCT in `.\SCT\` or set `SCTPath` in `config.psd1` / `$env:SCT_PATH` |
-| "LGPO.exe not found" | Verify `SCT\LGPO\LGPO.exe` exists |
-| "Access denied" | Use `Iniciar.bat` or run PowerShell as Administrator |
-| "Policy Analyzer failed" | Check baseline files exist in `SCT\BASELINES\<profile>\` |
-| Domain GPOs override local | Expected behavior - use domain GPOs for domain machines |
-| Scripts won't run | Ensure `ExecutionPolicy` allows scripts (Iniciar.bat uses Bypass) |
+1. Copia la carpeta completa Windows-Hardening-Kit a la memoria USB.
+2. Coloca las herramientas SCT en SCT\ y las líneas base en SCT\BASELINES\<SO>\.
+3. En el equipo destino, conecta el USB y haz doble clic en Iniciar.bat.
+4. Todos los resultados (backups, informes y logs) se guardarán dentro de las carpetas del kit en el propio USB.
 
-## License
+Solución de problemas
 
-Internal use only. Microsoft SCT tools subject to Microsoft license terms.
 
-## References
+Problema	Solución
+"SCT path not configured"	Coloca SCT en .\SCT\ o define SCTPath en config.psd1 / $env:SCT_PATH
+"LGPO.exe not found"	Comprueba que existe SCT\LGPO\LGPO.exe
+"Acceso denegado"	Ejecuta Iniciar.bat o abre PowerShell como Administrador
+"Policy Analyzer failed"	Verifica que existan archivos de línea base en SCT\BASELINES\<perfil>\
+Las GPO de dominio sobrescriben las locales	Comportamiento esperado de Active Directory; aplica las directivas a nivel de dominio
+Los scripts no se ejecutan	Asegúrate de que la directiva de ejecución lo permite (Iniciar.bat usa -ExecutionPolicy Bypass) o desbloquea los archivos con Unblock-File
 
-- [Microsoft Security Compliance Toolkit](https://www.microsoft.com/en-us/download/details.aspx?id=55319)
-- [Security Baselines](https://learn.microsoft.com/en-us/windows/security/threat-protection/windows-security-baselines)
-- [LGPO Documentation](https://learn.microsoft.com/en-us/windows/security/threat-protection/security-policy-settings/lgpo-exe)
+
+Licencia y aviso legal
+
+Para uso interno y auditoría autorizada. Las herramientas de Microsoft Security Compliance Toolkit están sujetas a los términos de licencia de Microsoft. Realiza siempre una copia de seguridad (Opción 2) antes de aplicar cambios en entornos de producción.
+
+Referencias
+
+• Microsoft Security Compliance Toolkit
+• Documentación oficial de Security Baselines
+• Documentación de LGPO.exe
