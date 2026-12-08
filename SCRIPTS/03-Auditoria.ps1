@@ -205,33 +205,37 @@ pre { background: #2c3e50; color: #ecf0f1; padding: 15px; overflow-x: auto; bord
     # Defender Section - use GetEnumerator for clean key/value pairs
     $html += "<h2>Windows Defender</h2><table><tr><th>Setting</th><th>Value</th></tr>"
     if ($audit.Defender) {
-        foreach ($entry in $audit.Defender.GetEnumerator()) {
-            $css = if ($entry.Value -eq $true -or $entry.Value -eq 'Enabled') { 'pass' } elseif ($entry.Value -eq $false -or $entry.Value -eq 'Disabled') { 'fail' } else { '' }
-            $html += "<tr><td>$($entry.Key)</td><td class='$css'>$($entry.Value)</td></tr>"
+        foreach ($prop in $audit.Defender.PSObject.Properties) {
+            if ($prop.Name -in @('IsReadOnly','Keys','Values','Count','SyncRoot','IsFixedSize','IsSynchronized')) { continue }
+            $css = if ($prop.Value -eq $true -or $prop.Value -eq 'Enabled') { 'pass' } elseif ($prop.Value -eq $false -or $prop.Value -eq 'Disabled') { 'fail' } else { '' }
+            $html += "<tr><td>$($prop.Name)</td><td class='$css'>$($prop.Value)</td></tr>"
         }
     }
     $html += "</table>"
 
     # UAC Section - use GetEnumerator for clean key/value pairs
     $html += "<h2>UAC Settings</h2><table><tr><th>Setting</th><th>Value</th></tr>"
-    foreach ($entry in $audit.UAC.GetEnumerator()) {
-        $css = if ($entry.Value -eq 1 -or $entry.Value -eq $true) { 'pass' } elseif ($entry.Value -eq 0 -or $entry.Value -eq $false) { 'fail' } else { '' }
-        $html += "<tr><td>$($entry.Key)</td><td class='$css'>$($entry.Value)</td></tr>"
+    foreach ($prop in $audit.UAC.PSObject.Properties) {
+        if ($prop.Name -in @('IsReadOnly','Keys','Values','Count','SyncRoot','IsFixedSize','IsSynchronized')) { continue }
+        $css = if ($prop.Value -eq 1 -or $prop.Value -eq $true) { 'pass' } elseif ($prop.Value -eq 0 -or $prop.Value -eq $false) { 'fail' } else { '' }
+        $html += "<tr><td>$($prop.Name)</td><td class='$css'>$($prop.Value)</td></tr>"
     }
     $html += "</table>"
 
     # SMB Section - use GetEnumerator for clean key/value pairs
     $html += "<h2>SMB Configuration</h2><table><tr><th>Component</th><th>Setting</th><th>Value</th></tr>"
     if ($audit.SMB.Server) {
-        foreach ($entry in $audit.SMB.Server.GetEnumerator()) {
-            $css = if ($entry.Key -like '*SMB1*' -and $entry.Value -eq $true) { 'fail' } elseif ($entry.Key -like '*SecuritySignature*' -and $entry.Value -eq $true) { 'pass' } else { '' }
-            $html += "<tr><td>Server</td><td>$($entry.Key)</td><td class='$css'>$($entry.Value)</td></tr>"
+        foreach ($prop in $audit.SMB.Server.PSObject.Properties) {
+            if ($prop.Name -in @('IsReadOnly','Keys','Values','Count','SyncRoot','IsFixedSize','IsSynchronized')) { continue }
+            $css = if ($prop.Name -like '*SMB1*' -and $prop.Value -eq $true) { 'fail' } elseif ($prop.Name -like '*SecuritySignature*' -and $prop.Value -eq $true) { 'pass' } else { '' }
+            $html += "<tr><td>Server</td><td>$($prop.Name)</td><td class='$css'>$($prop.Value)</td></tr>"
         }
     }
     if ($audit.SMB.Client) {
-        foreach ($entry in $audit.SMB.Client.GetEnumerator()) {
-            $css = if ($entry.Key -like '*SMB1*' -and $entry.Value -eq $true) { 'fail' } elseif ($entry.Key -like '*SecuritySignature*' -and $entry.Value -eq $true) { 'pass' } else { '' }
-            $html += "<tr><td>Client</td><td>$($entry.Key)</td><td class='$css'>$($entry.Value)</td></tr>"
+        foreach ($prop in $audit.SMB.Client.PSObject.Properties) {
+            if ($prop.Name -in @('IsReadOnly','Keys','Values','Count','SyncRoot','IsFixedSize','IsSynchronized')) { continue }
+            $css = if ($prop.Name -like '*SMB1*' -and $prop.Value -eq $true) { 'fail' } elseif ($prop.Name -like '*SecuritySignature*' -and $prop.Value -eq $true) { 'pass' } else { '' }
+            $html += "<tr><td>Client</td><td>$($prop.Name)</td><td class='$css'>$($prop.Value)</td></tr>"
         }
     }
     $html += "</table>"

@@ -99,14 +99,7 @@ try {
     }
 
     # 5. Resolve LGPO path
-    $lgpoPath = Resolve-SCTPath
-    if (-not $lgpoPath) {
-        throw "LGPO.exe not found. Configure SCT path in menu option 'sct'."
-    }
-    $lgpoExe = Join-Path $lgpoPath 'LGPO.exe'
-    if (-not (Test-Path $lgpoExe)) {
-        throw "LGPO.exe not found at $lgpoExe"
-    }
+    $lgpoPath = (Resolve-SCTPath).LGPO
 
     # 6. Restore GPO
     $gpoPath = Join-Path $backupPath 'GPO'
@@ -114,7 +107,7 @@ try {
         Write-Host "Restoring Local GPO..." -ForegroundColor Cyan
         Write-Log -Level Info -Module '08-Restaurar' -Message "Restoring GPO from $gpoPath"
         try {
-            & $lgpoExe /g "$gpoPath" 2>&1 | ForEach-Object { Write-Log -Level Debug -Module '08-Restaurar' -Message $_ }
+            & $lgpoPath /g "$gpoPath" 2>&1 | ForEach-Object { Write-Log -Level Debug -Module '08-Restaurar' -Message $_ }
             Write-Host "  GPO restored successfully." -ForegroundColor Green
         } catch {
             Write-Log -Level Error -Module '08-Restaurar' -Message "GPO restore failed: $($_.Exception.Message)" -Exception $_.Exception
