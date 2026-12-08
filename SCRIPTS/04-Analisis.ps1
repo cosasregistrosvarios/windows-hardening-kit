@@ -239,4 +239,6 @@ try {
     Write-Host "ERROR: Analysis failed - $($_.Exception.Message)" -ForegroundColor Red
 }
 
+Get-Process -Name "PolicyAnalyzer" -ErrorAction SilentlyContinue | Stop-Process -Force
+
 Read-Host "Press Enter to continue"
