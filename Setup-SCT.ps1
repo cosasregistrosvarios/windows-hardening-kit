@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Setup helper for Windows Hardening Kit - downloads and configures Microsoft SCT
 .DESCRIPTION

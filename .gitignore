@@ -1,17 +1,23 @@
-# Carpetas de salidas, backups y evidencias locales
-BACKUP-LOCAL/
-AUDITORIAS/
-ANALISIS/
-CAMBIOS/
-VERIFICACIONES/
-INFORMES/
-LOGS/
+# Datos locales y backups generados en ejecucion
+BACKUP-LOCAL/*
+!BACKUP-LOCAL/.gitkeep
+ANALISIS/*
+!ANALISIS/.gitkeep
+CAMBIOS/*
+!CAMBIOS/.gitkeep
+LOGS/*
+!LOGS/.gitkeep
 
-# Binarios externos y baselines de Microsoft SCT
+# Binarios pesados de Microsoft SCT (se descargan o colocan localmente)
 SCT/**/*.exe
-SCT/**/*.dll
-SCT/**/*.chm
-SCT/**/*.pdf
-SCT/BASELINES/*/*
-SCT/Baselines/*/*
-!SCT/**/.gitkeep
+SCT/**/*.zip
+SCT/**/*.msi
+
+# Carpeta interna de planes del agente (opcional)
+.kilo/
+
+# Temporales
+*.tmp
+*.log
+.DS_Store
+Thumbs.db

@@ -1,4 +1,4 @@
-#requires -Version 5.1
+﻿#requires -Version 5.1
 <#
 .SYNOPSIS
     Windows Hardening Kit - Main Entry Point and Interactive Menu
@@ -33,6 +33,14 @@ function Show-SystemInfo {
     if (-not $sctPath) { $sctPath = $env:SCT_PATH }
     if (-not $sctPath) { $sctPath = 'NOT CONFIGURED' }
     Write-Host "SCT Path:       $sctPath" -ForegroundColor White
+
+    # DryRun indicator
+    $dryRunDefault = [bool]$config.DryRunDefault
+    if ($dryRunDefault) {
+        Write-Host "DryRun:         [MODO SIMULACRO - SIN CAMBIOS]" -ForegroundColor Yellow
+    } else {
+        Write-Host "DryRun:         [MODO REAL - APLICARÁ CAMBIOS]" -ForegroundColor Red
+    }
     Write-Host ""
 }
 
@@ -47,6 +55,7 @@ function Show-Menu {
     Write-Host "  8. Generar informes" -ForegroundColor Yellow
     Write-Host "  9. Consultar historial" -ForegroundColor Yellow
     Write-Host " 10. Restaurar backup local" -ForegroundColor Yellow
+    Write-Host " 11. Verificar hardening (auditoría)" -ForegroundColor Yellow
     Write-Host "  0. Salir" -ForegroundColor Red
     Write-Host ""
     Write-Host "========================================" -ForegroundColor Cyan
@@ -96,6 +105,25 @@ function Configure-SCTPath {
         Write-Host "SCT Path updated successfully." -ForegroundColor Green
     } elseif ($newPath) {
         Write-Host "Path does not exist." -ForegroundColor Red
+    }
+    Read-Host "Press Enter to continue"
+}
+
+function Configure-DryRun {
+    Write-Host "Current DryRun mode: $([bool]$config.DryRunDefault)" -ForegroundColor White
+    Write-Host "  [MODO SIMULACRO - SIN CAMBIOS] = No se aplican cambios al sistema" -ForegroundColor Yellow
+    Write-Host "  [MODO REAL - APLICARÁ CAMBIOS] = Los cambios se aplicarán al sistema" -ForegroundColor Red
+    Write-Host ""
+    Write-Host "Enter new mode (S = Simulacro, R = Real):" -ForegroundColor Yellow
+    $newMode = Read-Host "DryRun mode"
+    if ($newMode -eq 'S' -or $newMode -eq 's') {
+        Set-Config -Key 'DryRunDefault' -Value $true
+        Write-Host "DryRun mode set to: SIMULACRO (no changes will be applied)" -ForegroundColor Green
+    } elseif ($newMode -eq 'R' -or $newMode -eq 'r') {
+        Set-Config -Key 'DryRunDefault' -Value $false
+        Write-Host "DryRun mode set to: REAL (changes will be applied)" -ForegroundColor Green
+    } elseif ($newMode) {
+        Write-Host "Invalid option. Use S or R." -ForegroundColor Red
     }
     Read-Host "Press Enter to continue"
 }
@@ -168,12 +196,14 @@ try {
             '3' { Invoke-Script '03-Auditoria' }
             '4' { Invoke-Script '04-Analisis' }
             '5' {
-                $baselines = Get-AvailableBaselines
-                if ($baselines.Count -eq 0) {
-                    Write-Host "No baselines found. Populate SCT\BASELINES\ or configure SCT path." -ForegroundColor Red
+                $baselinePaths = $config.BaselinePaths
+                if (-not $baselinePaths -or $baselinePaths.Count -eq 0) {
+                    Write-Host "No baselines configured in config.psd1 BaselinePaths." -ForegroundColor Red
                 } else {
                     Write-Host "Available Baselines:" -ForegroundColor Green
-                    $baselines | ForEach-Object { Write-Host "  $($_.Name) ($($_.Source)) - $($_.Path)" }
+                    foreach ($key in $baselinePaths.Keys) {
+                        Write-Host "  $key ($($baselinePaths[$key]))" -ForegroundColor White
+                    }
                 }
                 Read-Host "Press Enter to continue"
             }
@@ -182,6 +212,9 @@ try {
             '8' { Invoke-Script '07-Informe' }
             '9' { Show-History }
             '10' { Invoke-Script '08-Restaurar' }
+            '11' { Invoke-Script 'Verificar-Hardening'; Read-Host "Press Enter to continue" }
+            'd' { Configure-DryRun }
+            'D' { Configure-DryRun }
             '0' {
                 Write-Host "Exiting..." -ForegroundColor Cyan
                 break menuLoop

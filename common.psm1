@@ -1,4 +1,4 @@
-#requires -Version 5.1
+﻿#requires -Version 5.1
 <#
 .SYNOPSIS
     Shared module for Windows Hardening Kit - common functions and SCT integration
@@ -116,7 +116,8 @@ function Get-OSProfile {
     }
 
     if ($profile.IsServer) {
-        if ($version.Major -eq 10 -and $version.Build -ge 20348) { $profile.ProfileName = 'Server2022' }
+        if ($version.Major -eq 10 -and $version.Build -ge 26100) { $profile.ProfileName = 'Server2025' }
+        elseif ($version.Major -eq 10 -and $version.Build -ge 20348) { $profile.ProfileName = 'Server2022' }
         elseif ($version.Major -eq 10 -and $version.Build -ge 17763) { $profile.ProfileName = 'Server2019' }
         elseif ($version.Major -eq 10 -and $version.Build -ge 14393) { $profile.ProfileName = 'Server2016' }
         elseif ($version.Major -eq 6 -and $version.Minor -eq 3) { $profile.ProfileName = 'Server2012R2' }
@@ -220,6 +221,205 @@ function Get-BaselinePath {
     return $null
 }
 
+function Get-BaselineComputerRole {
+    $cs = Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction SilentlyContinue
+    $domainRole = if ($cs) { $cs.DomainRole } else { 0 }
+
+    switch ($domainRole) {
+        0  { return 'Workstation' }
+        1  { return 'MemberWorkstation' }
+        2  { return 'StandaloneServer' }
+        3  { return 'MemberServer' }
+        4  { return 'DomainController' }
+        5  { return 'DomainController' }
+        default { return 'Unknown' }
+    }
+}
+
+function Is-BaselineFolderDomainController {
+    param(
+        [Parameter(Mandatory)][string]$FolderPath,
+        [hashtable]$ManifestMap = $null
+    )
+    $folderName = Split-Path $FolderPath -Leaf
+
+    # 1. Check manifest.xml mapping
+    if ($ManifestMap -and $ManifestMap.ContainsKey($folderName)) {
+        $gpoName = $ManifestMap[$folderName]
+        if ($gpoName -like '*Domain Controller*') { return $true }
+        if ($gpoName -like '*Member Server*') { return $false }
+    }
+
+    # 2. Check Backup.xml for role hints
+    $backupXml = Join-Path $FolderPath 'Backup.xml'
+    if (Test-Path $backupXml) {
+        $xmlContent = Get-Content -Path $backupXml -Raw -ErrorAction SilentlyContinue
+        if ($xmlContent) {
+            if ($xmlContent -like '*Domain Controller*') { return $true }
+            if ($xmlContent -like '*Member Server*') { return $false }
+        }
+    }
+
+    return $null
+}
+
+function Read-BaselineManifestMap {
+    param(
+        [Parameter(Mandatory)][string]$BaselinePath
+    )
+    $manifestMap = @{}
+    $manifestPath = Join-Path $BaselinePath 'manifest.xml'
+    if (-not (Test-Path $manifestPath)) { return $manifestMap }
+
+    try {
+        $xml = [xml](Get-Content -Path $manifestPath -Raw -ErrorAction SilentlyContinue)
+        if (-not $xml) { return $manifestMap }
+
+        # Map GUID folders to GPO names from <GPO> elements
+        $gpoElements = $xml.SelectNodes('//GPO')
+        if ($gpoElements) {
+            foreach ($gpo in $gpoElements) {
+                $guid = $gpo.ID
+                $name = $gpo.'#text'
+                if ($guid -and $name) {
+                    $manifestMap[$guid] = $name
+                }
+            }
+        }
+
+        # Also map from <BackupInst> elements
+        $backupInstElements = $xml.SelectNodes('//BackupInst')
+        if ($backupInstElements) {
+            foreach ($bi in $backupInstElements) {
+                $guid = $bi.ID
+                $name = $bi.'#text'
+                if ($guid -and $name) {
+                    $manifestMap[$guid] = $name
+                }
+            }
+        }
+    } catch {
+        Write-Log -Level Warn -Module 'Baseline' -Message "No se pudo leer manifest.xml: $($_.Exception.Message)"
+    }
+
+    return $manifestMap
+}
+
+function Find-BaselineGuidFolders {
+    param(
+        [Parameter(Mandatory)][string]$BaselinePath,
+        [switch]$ApplyRoleFilter
+    )
+    $guidFolders = @()
+    if (-not (Test-Path $BaselinePath)) { return $guidFolders }
+
+    $computerRole = Get-BaselineComputerRole
+    $manifestMap = Read-BaselineManifestMap -BaselinePath $BaselinePath
+
+    $allItems = Get-ChildItem -Path $BaselinePath -Directory -ErrorAction SilentlyContinue
+    if ($allItems) {
+        foreach ($item in $allItems) {
+            $folderName = $item.Name
+            $isGuid = $folderName -match '^\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}$'
+            if ($isGuid) {
+                $folderPath = $item.FullName
+                $machinePath = Join-Path $folderPath 'DomainSysvol\GPO\Machine'
+                $userPath = Join-Path $folderPath 'DomainSysvol\GPO\User'
+                $backupXml = Join-Path $folderPath 'Backup.xml'
+                $gptTmplInf = Join-Path $machinePath 'microsoft\windows nt\SecEdit\GptTmpl.inf'
+                $userPol = Join-Path $userPath 'registry.pol'
+
+                $isValid = (Test-Path $machinePath) -or (Test-Path $userPath) -or (Test-Path $backupXml) -or (Test-Path $gptTmplInf)
+                if (-not $isValid) { continue }
+
+                $gpoName = $null
+                if ($manifestMap.ContainsKey($folderName)) { $gpoName = $manifestMap[$folderName] }
+
+                $folderRole = Is-BaselineFolderDomainController -FolderPath $folderPath -ManifestMap $manifestMap
+
+                # Role filtering: exclude Domain Controller folders on non-DC machines, and vice versa
+                $excluded = $false
+                $excludeReason = ''
+                if ($ApplyRoleFilter) {
+                    $isDc = ($computerRole -eq 'DomainController')
+                    if ($folderRole -eq $true -and -not $isDc) {
+                        $excluded = $true
+                        $excludeReason = 'Domain Controller GPO excluded on non-DC machine'
+                    } elseif ($folderRole -eq $false -and $isDc) {
+                        $excluded = $true
+                        $excludeReason = 'Member Server GPO excluded on Domain Controller'
+                    }
+                }
+
+                $guidFolders += @{
+                    Name        = $folderName
+                    Path        = $folderPath
+                    GpoName     = $gpoName
+                    HasGptTmpl  = Test-Path $gptTmplInf
+                    HasUserPol  = Test-Path $userPol
+                    HasBackup   = Test-Path $backupXml
+                    HasMachine  = Test-Path $machinePath
+                    HasUser     = Test-Path $userPath
+                    IsDcFolder  = $folderRole
+                    Excluded    = $excluded
+                    ExcludeReason = $excludeReason
+                }
+            }
+        }
+    }
+    return $guidFolders
+}
+
+function Get-BaselinePrimaryGuidFolder {
+    param(
+        [Parameter(Mandatory)][string]$BaselinePath,
+        [switch]$ApplyRoleFilter
+    )
+    $guidFolders = Find-BaselineGuidFolders -BaselinePath $BaselinePath -ApplyRoleFilter:$ApplyRoleFilter
+    $applicable = $guidFolders | Where-Object { -not $_.Excluded }
+    foreach ($gf in $applicable) {
+        if ($gf.HasGptTmpl) { return $gf.Path }
+    }
+    if ($applicable.Count -gt 0) { return $applicable[0].Path }
+    return $null
+}
+
+function Get-BaselineApplicableGuidFolders {
+    param(
+        [Parameter(Mandatory)][string]$BaselinePath,
+        [switch]$ApplyRoleFilter
+    )
+    $guidFolders = Find-BaselineGuidFolders -BaselinePath $BaselinePath -ApplyRoleFilter:$ApplyRoleFilter
+    return ($guidFolders | Where-Object { -not $_.Excluded })
+}
+
+function Get-BaselineFilePaths {
+    param(
+        [Parameter(Mandatory)][string]$BaselinePath,
+        [string]$GuidFolderPath = $null,
+        [switch]$ApplyRoleFilter
+    )
+    if (-not $GuidFolderPath) {
+        $GuidFolderPath = Get-BaselinePrimaryGuidFolder -BaselinePath $BaselinePath -ApplyRoleFilter:$ApplyRoleFilter
+    }
+    if (-not $GuidFolderPath) { return $null }
+
+    $machinePath = Join-Path $GuidFolderPath 'DomainSysvol\GPO\Machine'
+    $userPath = Join-Path $GuidFolderPath 'DomainSysvol\GPO\User'
+    $infPath = Join-Path $machinePath 'microsoft\windows nt\SecEdit\GptTmpl.inf'
+    $machinePolPath = Join-Path $machinePath 'registry.pol'
+    $userPolPath = Join-Path $userPath 'registry.pol'
+    $auditPath = Join-Path $machinePath 'microsoft\windows nt\Audit\audit.csv'
+
+    return @{
+        GuidFolder     = $GuidFolderPath
+        GptTmplInf     = $infPath
+        MachineRegistryPol = $machinePolPath
+        UserRegistryPol  = $userPolPath
+        AuditCsv       = $auditPath
+    }
+}
+
 function Write-Log {
     param(
         [Parameter(Mandatory)][ValidateSet('Debug','Info','Warn','Error')][string]$Level,
@@ -309,11 +509,10 @@ function Invoke-Elevated {
 
 function Invoke-LGPO {
     param(
-        [Parameter(Mandatory)][ValidateSet('Backup','Restore','Apply','Report')][string]$Action,
+        [Parameter(Mandatory)][ValidateSet('Backup','Restore','Apply','Parse')][string]$Action,
         [string]$GPOPath,
         [string]$SettingsFile,
-        [string]$OutputFile,
-        [switch]$Force
+        [string]$OutputFile
     )
     $tools = Resolve-SCTPath
     $lgpo = $tools.LGPO
@@ -321,60 +520,52 @@ function Invoke-LGPO {
 
     $args = @()
     switch ($Action) {
-        'Backup'  { $args += "/b `"$GPOPath`"" }
-        'Restore' { $args += "/g `"$GPOPath`"" }
+        'Backup'  {
+            if (-not $GPOPath) { throw "GPOPath required for Backup action" }
+            $args += "/b `"$GPOPath`""
+        }
+        'Restore' {
+            if (-not $GPOPath) { throw "GPOPath required for Restore action" }
+            $args += "/g `"$GPOPath`""
+        }
         'Apply'   {
             if (-not $SettingsFile) { throw "SettingsFile required for Apply action" }
+            if (-not (Test-Path $SettingsFile)) { throw "Settings file not found: $SettingsFile" }
+            $ext = [System.IO.Path]::GetExtension($SettingsFile)
+            if ($ext -ne '.inf') { throw "LGPO /s requires a .inf file (GptTmpl.inf format), got: $ext" }
             $args += "/s `"$SettingsFile`""
         }
-        'Report'  {
-            $args += "/r"
-            if ($OutputFile) { $args += "`"$OutputFile`"" }
+        'Parse'   {
+            if (-not $SettingsFile) { throw "SettingsFile required for Parse action" }
+            if (-not (Test-Path $SettingsFile)) { throw "Settings file not found: $SettingsFile" }
+            $args += "/parse `"$SettingsFile`""
+            if ($OutputFile) { $args += "/o `"$OutputFile`"" }
         }
     }
-    if ($Force) { $args += "/force" }
 
     $cmd = "& `"$lgpo`" $($args -join ' ')"
     Write-Log -Level Debug -Module 'LGPO' -Message "Executing: $cmd"
-    $result = Invoke-Expression $cmd
-    $exitCode = $LASTEXITCODE
-    if ($exitCode -ne 0) {
-        Write-Log -Level Error -Module 'LGPO' -Message "LGPO exited with code $exitCode" -Context @{Command=$cmd}
-        throw "LGPO failed with exit code $exitCode"
+
+    $prevEAP = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $output = & $lgpo $args 2>&1 | ForEach-Object { $_.ToString() }
+        $exitCode = $LASTEXITCODE
+        if ($exitCode -ne 0) {
+            Write-Log -Level Error -Module 'LGPO' -Message "LGPO exited with code $exitCode" -Context @{Command=$cmd}
+            throw "LGPO failed with exit code $exitCode"
+        }
+        foreach ($line in $output) {
+            if ($line -match 'No se efectuó ninguna asignación') {
+                Write-Log -Level Warn -Module 'LGPO' -Message $line
+            } else {
+                Write-Log -Level Debug -Module 'LGPO' -Message $line
+            }
+        }
+        return $output
+    } finally {
+        $ErrorActionPreference = $prevEAP
     }
-    return $result
-}
-
-function Invoke-PolicyAnalyzer {
-    param(
-        [Parameter(Mandatory)][string]$CurrentGPO,
-        [Parameter(Mandatory)][string]$BaselineGPO,
-        [Parameter(Mandatory)][string]$OutputPath,
-        [ValidateSet('Excel','CSV','HTML')][string]$Format = 'Excel'
-    )
-    $tools = Resolve-SCTPath
-    $pa = $tools.PolicyAnalyzer
-    if (-not (Test-Path $pa)) { throw "PolicyAnalyzer.exe not found at $pa" }
-
-    $ext = switch ($Format) { 'Excel' { 'xlsx' } 'CSV' { 'csv' } 'HTML' { 'html' } }
-    $outputFile = Join-Path $OutputPath "PolicyDiff_$(Get-Date -Format 'yyyyMMdd-HHmmss').$ext"
-
-    $args = @(
-        "/current `"$CurrentGPO`"",
-        "/baseline `"$BaselineGPO`"",
-        "/output `"$outputFile`"",
-        "/format $Format"
-    )
-
-    $cmd = "& `"$pa`" $($args -join ' ')"
-    Write-Log -Level Debug -Module 'PolicyAnalyzer' -Message "Executing: $cmd"
-    $result = Invoke-Expression $cmd
-    $exitCode = $LASTEXITCODE
-    if ($exitCode -ne 0) {
-        Write-Log -Level Error -Module 'PolicyAnalyzer' -Message "PolicyAnalyzer exited with code $exitCode" -Context @{Command=$cmd}
-        throw "PolicyAnalyzer failed with exit code $exitCode"
-    }
-    return $outputFile
 }
 
 function Invoke-SetObjectSecurity {
@@ -453,4 +644,109 @@ function Get-AvailableBaselines {
     return $profiles
 }
 
-Export-ModuleMember -Function Get-KitRoot, Get-Config, Set-Config, Get-OSProfile, Resolve-SCTPath, Get-BaselinePath, Get-OutputPath, Write-Log, New-TimestampedFolder, Test-Admin, Invoke-Elevated, Invoke-LGPO, Invoke-PolicyAnalyzer, Invoke-SetObjectSecurity, Invoke-GPO2PolicyRules, Get-AvailableBaselines
+function Parse-LGPOInf {
+    param(
+        [Parameter(Mandatory)][string]$InfPath
+    )
+    $settings = @{}
+    if (-not (Test-Path $InfPath)) {
+        return $settings
+    }
+    $content = Get-Content -Path $InfPath -Encoding UTF8 -ErrorAction SilentlyContinue
+    if (-not $content) {
+        return $settings
+    }
+    foreach ($line in $content) {
+        $line = $line.Trim()
+        if ($line -eq '' -or $line.StartsWith(';') -or $line.StartsWith('[')) {
+            continue
+        }
+        if ($line -match '^([^=]+)=(.*)$') {
+            $key = $matches[1].Trim()
+            $value = $matches[2].Trim()
+            $settings[$key] = $value
+        }
+    }
+    return $settings
+}
+
+function Parse-LGPOPol {
+    param(
+        [Parameter(Mandatory)][string]$PolPath,
+        [switch]$Machine,
+        [switch]$User
+    )
+    $settings = @{}
+    if (-not (Test-Path $PolPath)) {
+        return $settings
+    }
+    $tools = Resolve-SCTPath
+    $lgpo = $tools.LGPO
+    if (-not (Test-Path $lgpo)) {
+        return $settings
+    }
+
+    if ($Machine) {
+        $args = @('/parse', '/m', $PolPath)
+    } elseif ($User) {
+        $args = @('/parse', '/u', $PolPath)
+    } else {
+        $args = @('/parse', $PolPath)
+    }
+
+    $result = & $lgpo $args 2>&1
+    if (-not $result) {
+        return $settings
+    }
+
+    # LGPO.exe /parse emite bloques: línea con 'Computer' o 'User', seguida de 3 líneas
+    # (ruta del registro, nombre del valor, tipo y dato). Ignora banner inicial y comentarios ';'.
+    $lines = @()
+    foreach ($rawLine in $result) {
+        $l = $rawLine.ToString().Trim()
+        if ($l -eq '' -or $l.StartsWith(';')) { continue }
+        $lines += $l
+    }
+
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        $scope = $lines[$i]
+        if ($scope -eq 'Computer' -or $scope -eq 'User') {
+            if (($i + 3) -lt $lines.Count) {
+                $regPath = $lines[$i + 1]
+                $valName = $lines[$i + 2]
+                $valData = $lines[$i + 3]
+                $settings[$scope + '\' + $regPath + '\' + $valName] = $valData
+                $i += 3
+            }
+        }
+    }
+    return $settings
+}
+
+function Parse-LGPOAudit {
+    param(
+        [Parameter(Mandatory)][string]$CsvPath
+    )
+    $settings = @{}
+    if (-not (Test-Path $CsvPath)) {
+        return $settings
+    }
+    $content = Get-Content -Path $CsvPath -Encoding UTF8 -ErrorAction SilentlyContinue
+    if (-not $content) {
+        return $settings
+    }
+    foreach ($line in $content) {
+        $line = $line.Trim()
+        if ($line -eq '' -or $line.StartsWith(';') -or $line.StartsWith('[')) {
+            continue
+        }
+        if ($line -match '^([^,]+),(.*)$') {
+            $key = $matches[1].Trim()
+            $value = $matches[2].Trim()
+            $settings[$key] = $value
+        }
+    }
+    return $settings
+}
+
+Export-ModuleMember -Function Get-KitRoot, Get-Config, Set-Config, Get-OSProfile, Resolve-SCTPath, Get-BaselinePath, Get-BaselineComputerRole, Read-BaselineManifestMap, Find-BaselineGuidFolders, Get-BaselinePrimaryGuidFolder, Get-BaselineApplicableGuidFolders, Get-BaselineFilePaths, Get-OutputPath, Write-Log, New-TimestampedFolder, Test-Admin, Invoke-Elevated, Invoke-LGPO, Invoke-SetObjectSecurity, Invoke-GPO2PolicyRules, Get-AvailableBaselines, Parse-LGPOInf, Parse-LGPOPol, Parse-LGPOAudit
